@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		03AD25ED2EDD33AB21978531 /* KeyboardKit in Frameworks */ = {isa = PBXBuildFile; productRef = 7535DAF214D87B748A17E66C /* KeyboardKit */; };
 		55CFCA2AB0B25F362C785EA1 /* KeysideKeyboard in Frameworks */ = {isa = PBXBuildFile; productRef = FBEC9AD8BA8F32399A931685 /* KeysideKeyboard */; };
 		6F8F61F508958D9898F7BAB0 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD21D5F35E3A40A64534E46 /* KeyboardViewController.swift */; };
 		8BF76B06B15AC4C427B2D0CA /* DemoKeyboard.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 5D1B467B59E2CDC110B28969 /* DemoKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -50,6 +51,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				03AD25ED2EDD33AB21978531 /* KeyboardKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -127,6 +129,9 @@
 				714CE423FE15BE5BF99AB620 /* PBXTargetDependency */,
 			);
 			name = KeysideDemo;
+			packageProductDependencies = (
+				7535DAF214D87B748A17E66C /* KeyboardKit */,
+			);
 			productName = KeysideDemo;
 			productReference = A56DA98E59D104D9E0E69BF4 /* KeysideDemo.app */;
 			productType = "com.apple.product-type.application";
@@ -171,6 +176,7 @@
 			mainGroup = D643AB45842FA2AA9F9DCEA7;
 			minimizedProjectReferenceProxies = 0;
 			packageReferences = (
+				16EF4CB52D0B5C228A98D6EA /* XCRemoteSwiftPackageReference "KeyboardKit" */,
 				50011CD652CFF57ACF891DFA /* XCLocalSwiftPackageReference ".." */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -482,7 +488,20 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		16EF4CB52D0B5C228A98D6EA /* XCRemoteSwiftPackageReference "KeyboardKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/KeyboardKit/KeyboardKit.git";
+			requirement = {kind = exactVersion; version = 11.3.3; };
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		7535DAF214D87B748A17E66C /* KeyboardKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 16EF4CB52D0B5C228A98D6EA /* XCRemoteSwiftPackageReference "KeyboardKit" */;
+			productName = KeyboardKit;
+		};
 		FBEC9AD8BA8F32399A931685 /* KeysideKeyboard */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = KeysideKeyboard;
