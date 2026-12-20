@@ -138,6 +138,8 @@ final class KeyboardSuggestions: UIView {
     return (max(Self.rowHeight, (overflow ? cap : full) + 10), overflow)
   }
 
+  func height(for width: CGFloat) -> CGFloat { layout(for: width).height }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     let (height, overflow) = layout(for: bounds.width)

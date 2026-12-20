@@ -1,11 +1,19 @@
 #if os(iOS)
+import KeyboardKit
+import SwiftUI
 import UIKit
 
 /// Subclass in your keyboard extension and override suggestionProvider to enable drafts.
-open class KeysideInputViewController: UIInputViewController {
+open class KeysideInputViewController: KeyboardInputViewController {
   open var suggestionProvider: (any KeysideSuggestionProvider)? { nil }
 
-  private lazy var keys = KeyboardKeys(controller: self)
+  /// Override in the host extension to supply its app-specific KeyboardKit configuration.
+  open var keyboardConfiguration: KeyboardApp {
+    KeyboardApp(name: "Keyside", locales: [.english_us])
+  }
+
+  private let rowSize = RowSize()
+  private var automaticShift = false
   private let bar = KeyboardSuggestions()
   private var active = false
   private var session = DraftSession()
@@ -14,55 +22,58 @@ open class KeysideInputViewController: UIInputViewController {
 
   public override func viewDidLoad() {
     super.viewDidLoad()
-    view.backgroundColor = UIColor { traits in
-      traits.userInterfaceStyle == .dark
-        ? UIColor(white: 0.10, alpha: 1)
-        : UIColor(red: 0.875, green: 0.88, blue: 0.90, alpha: 1)
-    }
-    if #available(iOS 26, *) {
-      view.layer.cornerRadius = 30
-      view.layer.cornerCurve = .continuous
-      view.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-    }
-    // Keep the keys fixed when the user starts editing the draft.
-    let stack = UIStackView(arrangedSubviews: [bar, keys])
-    stack.axis = .vertical
-    stack.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(stack)
-    let keysHeight: CGFloat = 212
-    let height = view.heightAnchor.constraint(equalToConstant: keysHeight + KeyboardSuggestions.rowHeight)
-    height.priority = .defaultHigh
-    let row = bar.heightAnchor.constraint(equalToConstant: KeyboardSuggestions.rowHeight)
-    bar.onHeightChange = { next in
-      guard row.constant != next else { return }
-      row.constant = next
-      height.constant = keysHeight + next
-    }
-    NSLayoutConstraint.activate([
-      height, row,
-      stack.topAnchor.constraint(equalTo: view.topAnchor),
-      stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-      stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-    ])
-
-    keys.onInput = { [weak self] input in
-      guard let self else { return }
-      switch input {
-      case .text(let text): self.textDocumentProxy.insertText(text)
-      case .delete: self.textDocumentProxy.deleteBackward()
-      }
-      self.refresh()
-    }
     bar.onReply = { [weak self] in self?.acceptDraft() }
     bar.onWord = { [weak self] context, word in
       self?.complete(context, with: word)
     }
   }
 
-  public override func viewWillLayoutSubviews() {
-    super.viewWillLayoutSubviews()
-    keys.updateGlobe(needed: needsInputModeSwitchKey)
+  public override func viewWillSetupKeyboardKit() {
+    setupKeyboardKit(for: keyboardConfiguration)
+    services.actionHandler = TypingActionHandler(controller: self)
+    state.keyboardSettings.spacebarLongPressBehavior = .moveInputCursor
+  }
+
+  public override func viewWillSetupKeyboardView() {
+    let bar = self.bar
+    let size = rowSize
+    bar.onHeightChange = { [weak bar] height in
+      guard size.height != height else { return }
+      // Publish after SwiftUI finishes the current layout pass.
+      DispatchQueue.main.async {
+        guard let bar, size.height != height, bar.height(for: bar.bounds.width) == height else { return }
+        size.height = height
+      }
+    }
+    setupKeyboardView { controller in
+      KeyboardView(
+        services: controller.services,
+        buttonContent: { $0.view },
+        buttonView: { $0.view },
+        collapsedView: { $0.view },
+        emojiKeyboard: { $0.view },
+        toolbar: { _ in
+          SuggestionRow(bar: bar, size: size)
+        }
+      )
+    }
+  }
+
+  private func refreshKeys(_ context: TypingContext, reset: Bool) {
+    guard reset || automaticShift != context.capitalized else { return }
+    automaticShift = context.capitalized
+    if reset {
+      // KeyboardKit finishes syncing its initial case after viewDidAppear.
+      // Apply the field's capitalization once, without undoing manual Shift.
+      guard let document = attachedDocumentID else { return }
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.attachedDocumentID == document,
+              self.automaticShift == context.capitalized else { return }
+        self.setKeyboardCase(context.capitalized ? .uppercased : .lowercased)
+      }
+    } else if state.keyboardContext.keyboardCase != .capsLocked {
+      setKeyboardCase(context.capitalized ? .uppercased : .lowercased)
+    }
   }
 
   public override func viewDidAppear(_ animated: Bool) {
@@ -73,7 +84,6 @@ open class KeysideInputViewController: UIInputViewController {
 
   public override func viewWillDisappear(_ animated: Bool) {
     active = false
-    keys.stopDeleting()
     reset(for: nil)
     super.viewWillDisappear(animated)
   }
@@ -89,7 +99,7 @@ open class KeysideInputViewController: UIInputViewController {
   }
 
   // During detachment UIKit can return nil even though the Swift getter requires a UUID.
-  private var document: UUID? {
+  private var attachedDocumentID: UUID? {
     textDocumentProxy.perform(#selector(getter: UITextDocumentProxy.documentIdentifier))?
       .takeUnretainedValue() as? UUID
   }
@@ -112,14 +122,14 @@ open class KeysideInputViewController: UIInputViewController {
     bar.update(nil)
   }
 
-  private func refresh() {
+  fileprivate func refresh() {
     guard active else { return }
-    let id = document
+    let id = attachedDocumentID
     let changed = session.document != id
     if changed { reset(for: id) }
     guard let id else { return }
     let context = TypingContext(textDocumentProxy)
-    keys.setCapitalization(context.capitalized, reset: changed)
+    refreshKeys(context, reset: changed)
     if changed { reloadSuggestion() }
     bar.update(context)
     if let prefix, let suffix = session.insertion(in: id, prefix: prefix, at: Date()) {
@@ -138,12 +148,12 @@ open class KeysideInputViewController: UIInputViewController {
 
   /// Call on a new draft signal. Typing alone never triggers a provider request.
   public final func reloadSuggestion() {
-    guard active, let id = document, session.document == id, prefix == "",
+    guard active, let id = attachedDocumentID, session.document == id, prefix == "",
           let provider = suggestionProvider else { return }
     request?.cancel()
     request = Task { [weak self] in
       let result = try? await provider.suggestion()
-      guard !Task.isCancelled, let self, self.active, self.document == id else { return }
+      guard !Task.isCancelled, let self, self.active, self.attachedDocumentID == id else { return }
       guard let draft = result else {
         self.dismissSuggestion()
         return
@@ -162,7 +172,7 @@ open class KeysideInputViewController: UIInputViewController {
   }
 
   private func acceptDraft() {
-    guard active, let id = document,
+    guard active, let id = attachedDocumentID,
           let suffix = session.insertion(in: id, prefix: prefix, at: Date()) else {
       refresh()
       return
@@ -174,11 +184,43 @@ open class KeysideInputViewController: UIInputViewController {
 
   private func complete(_ context: TypingContext, with word: String) {
     let proxy = textDocumentProxy
-    guard active, let id = document, id == session.document,
+    guard active, let id = attachedDocumentID, id == session.document,
           context == TypingContext(proxy), let token = context.word else { return }
     for _ in token { proxy.deleteBackward() }
     proxy.insertText(word + " ")
     refresh()
+  }
+}
+
+private final class RowSize: ObservableObject {
+  @Published var height = KeyboardSuggestions.rowHeight
+}
+
+private struct SuggestionRow: View {
+  let bar: KeyboardSuggestions
+  @ObservedObject var size: RowSize
+  var body: some View {
+    SuggestionView(bar: bar).frame(height: size.height)
+  }
+}
+
+private struct SuggestionView: UIViewRepresentable {
+  let bar: KeyboardSuggestions
+  func makeUIView(context: Context) -> KeyboardSuggestions { bar }
+  func updateUIView(_ uiView: KeyboardSuggestions, context: Context) {}
+}
+
+// Refresh only after an edit commits. Never pass keys or editor contents to the provider.
+private final class TypingActionHandler: StandardKeyboardActionHandler {
+  override func action(
+    for gesture: Keyboard.Gesture, on action: KeyboardAction
+  ) -> KeyboardAction.GestureAction? {
+    guard let perform = super.action(for: gesture, on: action) else { return nil }
+    guard action.isInputAction || action == .backspace || action.isPrimaryAction else { return perform }
+    return { controller in
+      perform(controller)
+      (controller as? KeysideInputViewController)?.refresh()
+    }
   }
 }
 #endif
